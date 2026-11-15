@@ -11,12 +11,14 @@ use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
-    public function index()
-    {
-        return ProductResource::collection(
-            Product::with(['category', 'photos'])->latest()->paginate(15)
-        );
-    }
+public function index(Request $request)
+{
+    $perPage = min(max($request->integer('per_page', 15), 1), 100);
+
+    return ProductResource::collection(
+        Product::with(['category', 'photos'])->latest()->paginate($perPage)
+    );
+}
 
     public function show(Product $product)
     {

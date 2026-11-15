@@ -1,58 +1,112 @@
 <?php
+
 namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Http\Resources\UserResource;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class UserController extends Controller
 {
+    private const ROLES = ['customer', 'admin'];
+
     public function index()
     {
-        return UserResource::collection(User::all());
+        return UserResource::collection(
+            User::withCount('tokens')->orderBy('id')->get()
+        );
     }
 
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'firstname' => 'required|string|max:255',
-            'lastname' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email',
-            'contact_number' => 'nullable|string|max:30',
-            'role' => 'nullable|string|max:50',
-            'avatar' => 'nullable|string|max:255',
-            'address' => 'nullable|string',
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|max:255|unique:users,email',
+            'password' => 'required|string|min:8',
+            'role' => ['nullable', Rule::in(self::ROLES)],
+            'birthday' => 'nullable|date_format:Y-m-d|before:today',
+            'gender' => 'nullable|string|max:50',
+        ], [
+            'birthday.date_format' => 'Please enter a valid birthday.',
         ]);
 
-        $user = User::create($validated);
+        // name, email and password are fillable (the password is hashed by the model cast)
+        $user = new User([
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'password' => $validated['password'],
+        ]);
 
-        return new UserResource($user);
+        // role is set explicitly so it can never come from a mass-assigned request
+        $user->role = $validated['role'] ?? 'customer';
+        $user->birthday = $validated['birthday'] ?? null;
+        $user->gender = $validated['gender'] ?? null;
+        $user->save();
+
+        return (new UserResource($user))
+            ->response()
+            ->setStatusCode(201);
     }
 
     public function show(User $user)
     {
-        return new UserResource($user);
+        return new UserResource($user->loadCount('tokens'));
     }
 
     public function update(Request $request, User $user)
     {
         $validated = $request->validate([
-            'firstname' => 'required|string|max:255',
-            'lastname' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email,' . $user->id,
-            'contact_number' => 'nullable|string|max:30',
-            'role' => 'nullable|string|max:50',
-            'avatar' => 'nullable|string|max:255',
-            'address' => 'nullable|string',
+            'name' => 'required|string|max:255',
+            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'password' => 'nullable|string|min:8',
+            'role' => ['nullable', Rule::in(self::ROLES)],
+            'birthday' => 'nullable|date_format:Y-m-d|before:today',
+            'gender' => 'nullable|string|max:50',
+        ], [
+            'birthday.date_format' => 'Please enter a valid birthday.',
         ]);
 
-        $user->update($validated);
+        $role = $validated['role'] ?? $user->role;
 
-        return new UserResource($user);
+        // Don't let an admin remove their own admin access
+        if ($user->id === $request->user()->id && $role !== 'admin') {
+            throw ValidationException::withMessages([
+                'role' => 'You cannot remove your own admin role.',
+            ]);
+        }
+
+        $user->name = $validated['name'];
+        $user->email = $validated['email'];
+        $user->role = $role;
+
+        // Only change the password when a new one was typed
+        if (! empty($validated['password'])) {
+            $user->password = $validated['password'];
+        }
+
+        if (array_key_exists('birthday', $validated)) {
+            $user->birthday = $validated['birthday'];
+        }
+
+        if (array_key_exists('gender', $validated)) {
+            $user->gender = $validated['gender'];
+        }
+
+        $user->save();
+
+        return new UserResource($user->loadCount('tokens'));
     }
 
-    public function destroy(User $user)
+    public function destroy(Request $request, User $user)
     {
+        if ($user->id === $request->user()->id) {
+            return response()->json([
+                'message' => 'You cannot delete your own account.',
+            ], 422);
+        }
+
         $user->delete();
 
         return response()->json([

@@ -6,11 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class ProductReview extends Model
 {
-     protected $fillable = [
+    protected $fillable = [
         'comment',
         'rating',
         'user_id',
         'product_id',
+        'admin_response',
+        'status',
     ];
 
     public function user()

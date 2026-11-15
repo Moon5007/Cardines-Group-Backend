@@ -2,50 +2,52 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Cart;
 use App\Http\Resources\CartResource;
+use App\Models\Cart;
 use Illuminate\Http\Request;
 
 class CartController extends Controller
 {
+    // The logged-in user's cart id (created on first use). The React cart calls this.
+    public function current(Request $request)
+    {
+        $cart = Cart::firstOrCreate(['user_id' => $request->user()->id]);
+
+        return response()->json(['id' => $cart->id]);
+    }
+
+    // The logged-in user's cart with its items
     public function index(Request $request)
     {
-     return $request->user()->cart()->with('items.product')->get();
+        $cart = Cart::firstOrCreate(['user_id' => $request->user()->id]);
+
+        return new CartResource($cart->load('cartProducts.product'));
     }
 
-    public function store(Request $request)
+    public function show(Request $request, Cart $cart)
     {
-        $validated = $request->validate([
-            'user_id' => 'required|exists:users,id',
-        ]);
+        $this->authorizeOwner($request, $cart);
 
-        $cart = Cart::create($validated);
-
-        return new CartResource($cart);
+        return new CartResource($cart->load('cartProducts.product'));
     }
 
-    public function show(Cart $cart)
+    public function destroy(Request $request, Cart $cart)
     {
-        return new CartResource($cart);
-    }
+        $this->authorizeOwner($request, $cart);
 
-    public function update(Request $request, Cart $cart)
-    {
-        $validated = $request->validate([
-            'user_id' => 'required|exists:users,id',
-        ]);
-
-        $cart->update($validated);
-
-        return new CartResource($cart);
-    }
-
-    public function destroy(Cart $cart)
-    {
         $cart->delete();
 
         return response()->json([
-            'message' => 'Cart deleted successfully'
+            'message' => 'Cart deleted successfully',
         ]);
+    }
+
+    private function authorizeOwner(Request $request, Cart $cart): void
+    {
+        abort_unless(
+            (int) $cart->user_id === (int) $request->user()->id,
+            403,
+            'This cart does not belong to you.'
+        );
     }
 }

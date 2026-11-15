@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
@@ -13,45 +12,49 @@ class AuthController extends Controller
     public function register(Request $request)
     {
         $data = $request->validate([
-            'name'     => 'required|string|max:255',
-            'email'    => 'required|email|unique:users,email',
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|max:255|unique:users,email',
             'password' => 'required|string|min:8|confirmed',
+            'birthday' => 'nullable|date|before:today',
+            'gender' => 'nullable|string|in:male,female,other',
         ]);
 
-        $user = User::create([
-            'name'     => $data['name'],
-            'email'    => $data['email'],
-            'password' => Hash::make($data['password']),
-            'role'     => 'customer', // never take role from the request
+        $user = new User([
+            'name' => $data['name'],
+            'email' => $data['email'],
+            'password' => $data['password'], // hashed by the model's cast
         ]);
 
-        $token = $user->createToken('auth_token')->plainTextToken;
+        // Role is never taken from the request: public sign-ups are always customers
+        $user->role = 'customer';
+        $user->birthday = $data['birthday'] ?? null;
+        $user->gender = $data['gender'] ?? null;
+        $user->save();
 
         return response()->json([
             'message' => 'Registration successful',
-            'user'    => $user,
-            'token'   => $token,
+            'user' => $this->safeUser($user),
+            'token' => $user->createToken('auth_token')->plainTextToken,
         ], 201);
     }
- 
+
     public function login(Request $request)
     {
         $credentials = $request->validate([
-            'email'    => 'required|email',
-            'password' => 'required',
+            'email' => 'required|email',
+            'password' => 'required|string',
         ]);
 
-        if (!Auth::attempt($credentials)) {
-            return response()->json(['message' => 'Invalid Email or Password you nigga'], 401);
-        }
+        $user = User::where('email', $credentials['email'])->first();
 
-        $user  = User::where('email', $credentials['email'])->first();
-        $token = $user->createToken('auth_token')->plainTextToken;
+        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+            return response()->json(['message' => 'Invalid email or password.'], 401);
+        }
 
         return response()->json([
             'message' => 'Login successful',
-            'user'    => $user,
-            'token'   => $token,
+            'user' => $this->safeUser($user),
+            'token' => $user->createToken('auth_token')->plainTextToken,
         ]);
     }
 
@@ -60,5 +63,15 @@ class AuthController extends Controller
         $request->user()->currentAccessToken()->delete();
 
         return response()->json(['message' => 'Logged out successfully']);
+    }
+
+    private function safeUser(User $user): array
+    {
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'role' => $user->role,
+        ];
     }
 }

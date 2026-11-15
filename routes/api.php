@@ -11,6 +11,7 @@ use App\Http\Controllers\CartProductController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderProductController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\UserController;
 
 // PUBLIC
 Route::post('/register', [AuthController::class, 'register']);
@@ -32,6 +33,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('carts', CartController::class);
     Route::apiResource('cart-products', CartProductController::class);
 
+       Route::get('/my-orders', [OrderController::class, 'myOrders']);
     Route::apiResource('orders', OrderController::class);
     Route::apiResource('order-products', OrderProductController::class);
     Route::apiResource('payments', PaymentController::class);
@@ -42,6 +44,12 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // PRIVATE + ADMIN ONLY (nested, so auth runs first)
     Route::middleware('admin')->group(function () {
+
+        Route::get('/reviews', [ProductReviewController::class, 'index']);
+        Route::post('/reviews/{productReview}/respond', [ProductReviewController::class, 'respond']);
+        Route::delete('/reviews/{productReview}', [ProductReviewController::class, 'destroy']);
+        Route::get('/admin/trending-products', [ProductController::class, 'trendingProducts']);
+        Route::apiResource('users', UserController::class);
         Route::apiResource('products', ProductController::class)
             ->except(['index', 'show']);
 
@@ -49,8 +57,9 @@ Route::middleware('auth:sanctum')->group(function () {
             ->except(['index', 'show']);
 
         Route::apiResource('product-photos', ProductPhotoController::class)
-        
             ->except(['index', 'show']);
- 
+            
+        Route::apiResource('product-reviews', ProductReviewController::class)
+            ->except(['store', 'update', 'destroy']);    
     });
 });

@@ -10,11 +10,16 @@ class OrderProductResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
+            'id' => $this->id,
             'order_id' => $this->order_id,
-            'productid' => $this->productid,
+            'product_id' => $this->product_id,
             'quantity' => $this->quantity,
             'total' => $this->total,
+            'price' => $this->quantity > 0
+                ? round($this->total / $this->quantity, 2)
+                : 0,
             'contact_number' => $this->contact_number,
+            'product' => $this->whenLoaded('product', fn () => new ProductResource($this->product)),
         ];
     }
 }

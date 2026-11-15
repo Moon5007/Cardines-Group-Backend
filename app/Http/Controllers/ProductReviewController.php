@@ -10,7 +10,9 @@ class ProductReviewController extends Controller
 {
     public function index()
     {
-        return ProductReviewResource::collection(ProductReview::all());
+        return ProductReviewResource::collection(
+            ProductReview::with(['user', 'product'])->latest()->get()
+        );
     }
 
     public function store(Request $request)
@@ -29,7 +31,7 @@ class ProductReviewController extends Controller
 
     public function show(ProductReview $productReview)
     {
-        return new ProductReviewResource($productReview);
+        return new ProductReviewResource($productReview->load(['user', 'product']));
     }
 
     public function update(Request $request, ProductReview $productReview)
@@ -44,6 +46,18 @@ class ProductReviewController extends Controller
         $productReview->update($validated);
 
         return new ProductReviewResource($productReview);
+    }
+
+    // Admin: post or update a response
+    public function respond(Request $request, ProductReview $productReview)
+    {
+        $validated = $request->validate([
+            'response' => 'required|string|max:2000',
+        ]);
+
+        $productReview->update(['admin_response' => $validated['response']]);
+
+        return new ProductReviewResource($productReview->load(['user', 'product']));
     }
 
     public function destroy(ProductReview $productReview)
