@@ -11,18 +11,34 @@ use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
-public function index(Request $request)
-{
-    $perPage = min(max($request->integer('per_page', 15), 1), 100);
+    // Only count real purchases (adjust to your status names)
+    private function salesConstraint(): \Closure
+    {
+        return fn ($q) => $q->whereHas('order', fn ($o) => $o->where('status', '!=', 'cancelled'));
+    }
 
-    return ProductResource::collection(
-        Product::with(['category', 'photos'])->latest()->paginate($perPage)
-    );
-}
+    public function index(Request $request)
+    {
+        $perPage = min(max($request->integer('per_page', 15), 1), 100);
+
+        return ProductResource::collection(
+            Product::with(['category', 'photos'])
+                ->withAvg('reviews', 'rating')
+                ->withCount('reviews')
+                ->withSum(['orderProducts as total_sold' => $this->salesConstraint()], 'quantity')
+                ->latest()
+                ->paginate($perPage)
+        );
+    }
 
     public function show(Product $product)
     {
-        return new ProductResource($product->load(['category', 'photos']));
+        $product->load(['category', 'photos'])
+            ->loadAvg('reviews', 'rating')
+            ->loadCount('reviews')
+            ->loadSum(['orderProducts as total_sold' => $this->salesConstraint()], 'quantity');
+
+        return new ProductResource($product);
     }
 
     public function store(Request $request)
@@ -93,6 +109,20 @@ public function index(Request $request)
         return response()->json([
             'message' => 'Product deleted successfully'
         ]);
+    }
+
+    // Admin: most purchased -> least purchased
+    public function trendingProducts()
+    {
+        $products = Product::query()
+            ->with(['category', 'photos'])
+            ->withSum(['orderProducts as total_sold' => $this->salesConstraint()], 'quantity')
+            ->having('total_sold', '>', 0)
+            ->orderByDesc('total_sold')
+            ->limit(10)
+            ->get();
+
+        return ProductResource::collection($products);
     }
 
     // Use the uploaded file if there is one, otherwise the typed filename/URL

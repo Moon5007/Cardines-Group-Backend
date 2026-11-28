@@ -28,11 +28,12 @@ class ProductResource extends JsonResource
                 : null,
             'description' => $this->description,
 
-            // only present on the trending endpoint (loaded with withSum)
-            'total_sold' => $this->when(
-                array_key_exists('total_sold', $this->resource->getAttributes()),
-                fn () => (int) $this->total_sold
-            ),
+            // null when no reviews exist yet, so the frontend can show "No ratings yet"
+            'rating' => $this->reviews_avg_rating !== null ? round((float) $this->reviews_avg_rating, 1) : null,
+            'reviews_count' => (int) ($this->reviews_count ?? 0),
+
+            // 0 when nothing has sold yet
+            'total_sold' => (int) ($this->total_sold ?? 0),
         ];
     }
 }

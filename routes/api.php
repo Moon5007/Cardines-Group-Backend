@@ -29,11 +29,11 @@ Route::get('/product-photos/{product_photo}', [ProductPhotoController::class, 's
 // PRIVATE (any logged-in user)
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
-
+    Route::put('/profile/password', [AuthController::class, 'changePassword']);
     Route::apiResource('carts', CartController::class);
     Route::apiResource('cart-products', CartProductController::class);
 
-       Route::get('/my-orders', [OrderController::class, 'myOrders']);
+    Route::get('/my-orders', [OrderController::class, 'myOrders']);
     Route::apiResource('orders', OrderController::class);
     Route::apiResource('order-products', OrderProductController::class);
     Route::apiResource('payments', PaymentController::class);
