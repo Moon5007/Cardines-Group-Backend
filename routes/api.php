@@ -45,6 +45,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('order-products', OrderProductController::class);
     Route::apiResource('payments', PaymentController::class);
 
+    Route::post('/vouchers/check', [VoucherController::class, 'check'])->middleware('throttle:20,1');
+    Route::get('/my-reviews', [ProductReviewController::class, 'mine']);
     Route::post('/product-reviews', [ProductReviewController::class, 'store']);
     Route::put('/product-reviews/{product_review}', [ProductReviewController::class, 'update']);
     Route::delete('/product-reviews/{product_review}', [ProductReviewController::class, 'destroy']);

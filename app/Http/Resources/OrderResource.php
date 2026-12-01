@@ -24,7 +24,14 @@ class OrderResource extends JsonResource
             'address' => $this->address,
             'contact_number' => $this->contact_number,
             'created_at' => $this->created_at,
-            'total' => $items ? (float) $items->sum('total') : null,
+            'subtotal' => $items ? (float) $items->sum('total') : null,
+            // Only admins see which code was used; customers just see the discount
+            'voucher_code' => $request->user()?->isAdmin() ? $this->voucher_code : null,
+            'discount_amount' => (float) $this->discount_amount,
+            // What the customer pays: items minus the voucher
+            'total' => $items ? max(0, (float) $items->sum('total') - (float) $this->discount_amount) : null,
+            'payment_method' => $this->relationLoaded('payment') ? $this->payment?->payment_type : null,
+            'payment_status' => $this->relationLoaded('payment') ? $this->payment?->status : null,
             'items' => $items ? OrderProductResource::collection($items) : [],
         ];
     }

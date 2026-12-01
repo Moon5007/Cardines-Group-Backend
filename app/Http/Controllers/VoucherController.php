@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Voucher;
+use App\Http\Resources\PublicVoucherResource;
 use App\Http\Resources\VoucherResource;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class VoucherController extends Controller
 {
@@ -19,7 +21,24 @@ class VoucherController extends Controller
             ->latest()
             ->get();
 
-        return VoucherResource::collection($vouchers);
+        // No codes in this response: shoppers pick an offer, they never see its code
+        return PublicVoucherResource::collection($vouchers);
+    }
+
+    // A shopper types a code they were given; we answer with the offer (never echoing the code back)
+    public function check(Request $request)
+    {
+        $validated = $request->validate(['code' => 'required|string|max:50']);
+
+        $voucher = Voucher::whereRaw('LOWER(code) = ?', [strtolower(trim($validated['code']))])->first();
+
+        if (! $voucher || ! $voucher->isUsable()) {
+            throw ValidationException::withMessages([
+                'code' => "That code isn't a valid voucher, or it has expired.",
+            ]);
+        }
+
+        return new PublicVoucherResource($voucher);
     }
 
     // Admin: every voucher, active or not
