@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Models\OrderProduct;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Http\Resources\OrderResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,10 +16,9 @@ class OrderController extends Controller
 {
     private const STATUSES = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
 
-    // Admin sees every order; a regular user only sees their own
     public function index(Request $request)
     {
-        $query = Order::with(['user', 'orderProducts.product.photos'])->latest();
+        $query = Order::with(['user', 'orderProducts.product.photos', 'orderProducts.variant'])->latest();
 
         if (! $request->user()->isAdmin()) {
             $query->where('user_id', $request->user()->id);
@@ -27,10 +27,9 @@ class OrderController extends Controller
         return OrderResource::collection($query->get());
     }
 
-    // The logged-in user's orders, newest first, with their items
     public function myOrders(Request $request)
     {
-        $orders = Order::with('orderProducts.product.photos')
+        $orders = Order::with('orderProducts.product.photos', 'orderProducts.variant')
             ->where('user_id', $request->user()->id)
             ->latest()
             ->get();
@@ -38,7 +37,7 @@ class OrderController extends Controller
         return OrderResource::collection($orders);
     }
 
-    // Checkout
+    // Checkout: each item may optionally include variant_id
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -46,31 +45,11 @@ class OrderController extends Controller
             'contact_number' => 'required|string|max:30',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.variant_id' => 'nullable|integer|exists:product_variants,id',
             'items.*.quantity' => 'required|integer|min:1',
         ]);
 
-        // Merge duplicate lines of the same product
-        $lines = collect($validated['items'])
-            ->groupBy('product_id')
-            ->map(fn ($group) => (int) $group->sum('quantity'));
-
-        $order = DB::transaction(function () use ($request, $validated, $lines) {
-            $products = Product::whereIn('id', $lines->keys())
-                ->lockForUpdate()
-                ->get()
-                ->keyBy('id');
-
-            // Check stock for every line before saving anything
-            foreach ($lines as $productId => $quantity) {
-                $product = $products[$productId];
-
-                if ($product->stock < $quantity) {
-                    throw ValidationException::withMessages([
-                        'items' => "Not enough stock for {$product->name} (only {$product->stock} left).",
-                    ]);
-                }
-            }
-
+        $order = DB::transaction(function () use ($request, $validated) {
             $order = Order::create([
                 'user_id' => $request->user()->id,
                 'date' => now()->toDateString(),
@@ -79,24 +58,44 @@ class OrderController extends Controller
                 'contact_number' => $validated['contact_number'],
             ]);
 
-            foreach ($lines as $productId => $quantity) {
-                $product = $products[$productId];
+            foreach ($validated['items'] as $line) {
+                $product = Product::lockForUpdate()->findOrFail($line['product_id']);
+                $variant = !empty($line['variant_id'])
+                    ? ProductVariant::lockForUpdate()->where('product_id', $product->id)->findOrFail($line['variant_id'])
+                    : null;
+
+                $quantity = $line['quantity'];
+                $availableStock = $variant ? $variant->stock : $product->stock;
+
+                if ($availableStock < $quantity) {
+                    throw ValidationException::withMessages([
+                        'items' => "Not enough stock for {$product->name} (only {$availableStock} left).",
+                    ]);
+                }
+
+                $unitPrice = $variant && $variant->price !== null ? $variant->price : $product->price;
 
                 OrderProduct::create([
                     'order_id' => $order->id,
-                    'product_id' => $productId,
+                    'product_id' => $product->id,
+                    'product_variant_id' => $variant?->id,
                     'quantity' => $quantity,
-                    'total' => $product->price * $quantity,
+                    'total' => $unitPrice * $quantity,
                     'contact_number' => $validated['contact_number'],
                 ]);
 
-                $product->decrement('stock', $quantity);
+                // Variant stock is tracked separately from the product's own stock figure
+                if ($variant) {
+                    $variant->decrement('stock', $quantity);
+                } else {
+                    $product->decrement('stock', $quantity);
+                }
             }
 
             return $order;
         });
 
-        return (new OrderResource($order->load('orderProducts.product.photos')))
+        return (new OrderResource($order->load('orderProducts.product.photos', 'orderProducts.variant')))
             ->response()
             ->setStatusCode(201);
     }
@@ -105,10 +104,9 @@ class OrderController extends Controller
     {
         $this->authorizeOwnerOrAdmin($request, $order);
 
-        return new OrderResource($order->load(['user', 'orderProducts.product.photos']));
+        return new OrderResource($order->load(['user', 'orderProducts.product.photos', 'orderProducts.variant']));
     }
 
-    // Admin: change any of the fields, e.g. just { "status": "shipped" }
     public function update(Request $request, Order $order)
     {
         $this->authorizeAdmin($request);
@@ -130,17 +128,20 @@ class OrderController extends Controller
                 ]);
             }
 
-            // Cancelling puts the items back in stock
             if ($next === 'cancelled' && $current !== 'cancelled') {
                 foreach ($order->orderProducts as $line) {
-                    Product::where('id', $line->product_id)->increment('stock', $line->quantity);
+                    if ($line->product_variant_id) {
+                        ProductVariant::where('id', $line->product_variant_id)->increment('stock', $line->quantity);
+                    } else {
+                        Product::where('id', $line->product_id)->increment('stock', $line->quantity);
+                    }
                 }
             }
 
             $order->update($validated);
         });
 
-        return new OrderResource($order->fresh(['user', 'orderProducts.product.photos']));
+        return new OrderResource($order->fresh(['user', 'orderProducts.product.photos', 'orderProducts.variant']));
     }
 
     public function destroy(Request $request, Order $order)

@@ -37,4 +37,8 @@ public function orderProducts()
 {
     return $this->hasMany(OrderProduct::class);
 }
+    public function variants()
+    {
+        return $this->hasMany(ProductVariant::class);
+    }
 }

@@ -12,19 +12,26 @@ use App\Http\Controllers\OrderController;
 use App\Http\Controllers\OrderProductController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\VoucherController;
 
 // PUBLIC
+
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
 
 Route::get('/products', [ProductController::class, 'index']);
 Route::get('/products/{product}', [ProductController::class, 'show']);
+Route::get('/admin/products/{product}/variants', [ProductController::class, 'show']); // variants come through the normal show() response
 
 Route::get('/categories', [CategoryController::class, 'index']);
 Route::get('/categories/{category}', [CategoryController::class, 'show']);
 
 Route::get('/product-photos', [ProductPhotoController::class, 'index']);
 Route::get('/product-photos/{product_photo}', [ProductPhotoController::class, 'show']);
+
+Route::get('/vouchers', [VoucherController::class, 'index']);
+Route::get('/products/{product}/reviews', [ProductController::class, 'reviews']);
+
 
 // PRIVATE (any logged-in user)
 Route::middleware('auth:sanctum')->group(function () {
@@ -60,6 +67,10 @@ Route::middleware('auth:sanctum')->group(function () {
             ->except(['index', 'show']);
             
         Route::apiResource('product-reviews', ProductReviewController::class)
-            ->except(['store', 'update', 'destroy']);    
-    });
+            ->except(['store', 'update', 'destroy']); 
+        Route::get('/admin/vouchers', [VoucherController::class, 'adminIndex']);
+        Route::post('/vouchers', [VoucherController::class, 'store']);
+        Route::put('/vouchers/{voucher}', [VoucherController::class, 'update']);
+        Route::delete('/vouchers/{voucher}', [VoucherController::class, 'destroy']);      
+            });
 });

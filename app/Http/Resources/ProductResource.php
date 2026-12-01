@@ -26,6 +26,11 @@ class ProductResource extends JsonResource
             'image_url' => $photo
                 ? (str_starts_with($photo, 'http') ? $photo : asset('images/products/' . $photo))
                 : null,
+            'photos' => $this->photos->map(fn ($p) => [
+                'id' => $p->id,
+                'url' => str_starts_with($p->photo, 'http') ? $p->photo : asset('images/products/' . $p->photo),
+            ])->values(),
+
             'description' => $this->description,
 
             // null when no reviews exist yet, so the frontend can show "No ratings yet"
@@ -33,7 +38,12 @@ class ProductResource extends JsonResource
             'reviews_count' => (int) ($this->reviews_count ?? 0),
 
             // 0 when nothing has sold yet
+             // 0 when nothing has sold yet
             'total_sold' => (int) ($this->total_sold ?? 0),
+            'total_revenue' => (float) ($this->total_revenue ?? 0),
+
+            'variants' => $this->whenLoaded('variants', fn () => ProductVariantResource::collection($this->variants)),
+
         ];
     }
 }

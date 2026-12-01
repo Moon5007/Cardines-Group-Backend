@@ -11,7 +11,6 @@ use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
-    // Only count real purchases (adjust to your status names)
     private function salesConstraint(): \Closure
     {
         return fn ($q) => $q->whereHas('order', fn ($o) => $o->where('status', '!=', 'cancelled'));
@@ -22,10 +21,11 @@ class ProductController extends Controller
         $perPage = min(max($request->integer('per_page', 15), 1), 100);
 
         return ProductResource::collection(
-            Product::with(['category', 'photos'])
+            Product::with(['category', 'photos', 'variants'])
                 ->withAvg('reviews', 'rating')
                 ->withCount('reviews')
                 ->withSum(['orderProducts as total_sold' => $this->salesConstraint()], 'quantity')
+                ->withSum(['orderProducts as total_revenue' => $this->salesConstraint()], 'total')
                 ->latest()
                 ->paginate($perPage)
         );
@@ -33,10 +33,11 @@ class ProductController extends Controller
 
     public function show(Product $product)
     {
-        $product->load(['category', 'photos'])
+        $product->load(['category', 'photos', 'variants'])
             ->loadAvg('reviews', 'rating')
             ->loadCount('reviews')
-            ->loadSum(['orderProducts as total_sold' => $this->salesConstraint()], 'quantity');
+            ->loadSum(['orderProducts as total_sold' => $this->salesConstraint()], 'quantity')
+            ->loadSum(['orderProducts as total_revenue' => $this->salesConstraint()], 'total');
 
         return new ProductResource($product);
     }
@@ -53,7 +54,18 @@ class ProductController extends Controller
             'image' => 'nullable|string|max:255',
             'image_file' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
             'description' => 'nullable|string',
+            'variants' => 'nullable|array',
+            'variants.*.option1_name' => 'required_with:variants|string|max:100',
+            'variants.*.option1_value' => 'required_with:variants|string|max:100',
+            'variants.*.option2_name' => 'nullable|string|max:100',
+            'variants.*.option2_value' => 'nullable|string|max:100',
+            'variants.*.sku' => 'nullable|string|max:100',
+            'variants.*.price' => 'nullable|numeric|min:0',
+            'variants.*.stock' => 'nullable|integer|min:0',
         ]);
+
+        $variants = $validated['variants'] ?? null;
+        unset($validated['variants']);
 
         $validated['category_id'] = Category::firstOrCreate(
             ['name' => trim($validated['category'])],
@@ -66,8 +78,9 @@ class ProductController extends Controller
 
         $product = Product::create($validated);
         $this->savePhoto($product, $image);
+        $this->saveVariants($product, $variants);
 
-        return (new ProductResource($product->load(['category', 'photos'])))
+        return (new ProductResource($product->load(['category', 'photos', 'variants'])))
             ->response()
             ->setStatusCode(201);
     }
@@ -85,7 +98,21 @@ class ProductController extends Controller
             'image' => 'nullable|string|max:255',
             'image_file' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
             'description' => 'nullable|string',
+            'variants' => 'nullable|array',
+            'variants.*.option1_name' => 'required_with:variants|string|max:100',
+            'variants.*.option1_value' => 'required_with:variants|string|max:100',
+            'variants.*.option2_name' => 'nullable|string|max:100',
+            'variants.*.option2_value' => 'nullable|string|max:100',
+            'variants.*.sku' => 'nullable|string|max:100',
+            'variants.*.price' => 'nullable|numeric|min:0',
+            'variants.*.stock' => 'nullable|integer|min:0',
         ]);
+
+        // Only touch variants when the request actually includes the key,
+        // so other code paths that update a product don't wipe its variants
+        $variantsProvided = array_key_exists('variants', $validated);
+        $variants = $validated['variants'] ?? null;
+        unset($validated['variants']);
 
         $validated['category_id'] = Category::firstOrCreate(
             ['name' => trim($validated['category'])],
@@ -99,7 +126,12 @@ class ProductController extends Controller
         $product->update($validated);
         $this->savePhoto($product, $image);
 
-        return new ProductResource($product->load(['category', 'photos']));
+        if ($variantsProvided) {
+            $product->variants()->delete();
+            $this->saveVariants($product, $variants);
+        }
+
+        return new ProductResource($product->load(['category', 'photos', 'variants']));
     }
 
     public function destroy(Product $product)
@@ -111,7 +143,6 @@ class ProductController extends Controller
         ]);
     }
 
-    // Admin: most purchased -> least purchased
     public function trendingProducts()
     {
         $products = Product::query()
@@ -125,7 +156,6 @@ class ProductController extends Controller
         return ProductResource::collection($products);
     }
 
-    // Use the uploaded file if there is one, otherwise the typed filename/URL
     private function resolveImage(Request $request, ?string $image): ?string
     {
         if ($request->hasFile('image_file')) {
@@ -138,7 +168,6 @@ class ProductController extends Controller
         return $image;
     }
 
-    // Save the image filename/URL in product_photos (update the first photo or create one)
     private function savePhoto(Product $product, ?string $image): void
     {
         if (!filled($image)) {
@@ -151,6 +180,25 @@ class ProductController extends Controller
             $photo->update(['photo' => $image]);
         } else {
             $product->photos()->create(['photo' => $image]);
+        }
+    }
+
+    private function saveVariants(Product $product, ?array $variants): void
+    {
+        if (!$variants) {
+            return;
+        }
+
+        foreach ($variants as $v) {
+            $product->variants()->create([
+                'option1_name' => $v['option1_name'],
+                'option1_value' => $v['option1_value'],
+                'option2_name' => $v['option2_name'] ?? null,
+                'option2_value' => $v['option2_value'] ?? null,
+                'sku' => $v['sku'] ?? null,
+                'price' => $v['price'] ?? null,
+                'stock' => $v['stock'] ?? 0,
+            ]);
         }
     }
 }
