@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductReview;
 use App\Http\Resources\ProductResource;
+use App\Http\Resources\ProductReviewResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -40,6 +42,35 @@ class ProductController extends Controller
             ->loadSum(['orderProducts as total_revenue' => $this->salesConstraint()], 'total');
 
         return new ProductResource($product);
+    }
+
+    // Public: a product's reviews, newest first, 10 per page.
+    // Optional ?rating=1..5 filters to one star level; "summary" always counts every star level.
+    public function reviews(Request $request, Product $product)
+    {
+        // Reviews with an empty status count as active (older rows)
+        $visible = fn () => ProductReview::where('product_id', $product->id)
+            ->where(fn ($q) => $q->where('status', 'active')->orWhereNull('status'));
+
+        $counts = $visible()->selectRaw('rating, COUNT(*) as total')->groupBy('rating')->pluck('total', 'rating');
+
+        $query = $visible()->with('user')->latest();
+        if ($request->filled('rating')) {
+            $query->where('rating', $request->integer('rating'));
+        }
+
+        return ProductReviewResource::collection($query->paginate(10))->additional([
+            'summary' => [
+                'total' => (int) $counts->sum(),
+                'counts' => [
+                    5 => (int) ($counts[5] ?? 0),
+                    4 => (int) ($counts[4] ?? 0),
+                    3 => (int) ($counts[3] ?? 0),
+                    2 => (int) ($counts[2] ?? 0),
+                    1 => (int) ($counts[1] ?? 0),
+                ],
+            ],
+        ]);
     }
 
     public function store(Request $request)
